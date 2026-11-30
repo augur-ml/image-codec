@@ -1,6 +1,6 @@
 [package]
-name = "image_codec"
-version = "0.1.0"
+name = "image-codec"
+version = "0.1.1"
 type = "lib"
 entrypoint = "lib/image_codec.march"
 description = "Image decoding and size-aware RGB resizing"

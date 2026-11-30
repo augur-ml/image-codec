@@ -1,4 +1,4 @@
-# image_codec
+# Image Codec
 
 A March Forge library for decoding JPEG, PNG, WebP, GIF, TIFF, BMP, and HEIC
 and resizing 8-bit RGB images.
@@ -38,15 +38,15 @@ iPhone gain-map photos need a libheif release or distribution update with the re
 fixes. [Upstream iPhone compatibility](https://github.com/strukturag/libheif/issues/1190)
 
 A Forge consumer grants the package the capabilities it uses and opts in to its
-native bindings. List `image_codec` under `ffi.dependencies` even when it is
+native bindings. List `image-codec` under `ffi.dependencies` even when it is
 resolved through another dependency.
 
 ```toml
 [deps]
-image_codec = { git = "https://github.com/augur-ml/image_codec.git", tag = "v0.1.0", grant = ["IO.FileRead", "IO.Foreign"] }
+image-codec = { registry = "forge", version = "0.1.1", grant = ["IO.FileRead", "IO.Foreign"] }
 
 [ffi]
-dependencies = ["image_codec"]
+dependencies = ["image-codec"]
 ```
 
 Run the tests with `forge test`. Forge builds the native library with Cargo and
