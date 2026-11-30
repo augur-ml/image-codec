@@ -43,7 +43,7 @@ resolved through another dependency.
 
 ```toml
 [deps]
-image_codec = { git = "https://github.com/march-language/image_codec.git", tag = "v0.1.0", grant = ["IO.FileRead", "IO.Foreign"] }
+image_codec = { git = "https://github.com/augur-ml/image_codec.git", tag = "v0.1.0", grant = ["IO.FileRead", "IO.Foreign"] }
 
 [ffi]
 dependencies = ["image_codec"]
