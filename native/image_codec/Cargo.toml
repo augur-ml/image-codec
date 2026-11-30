@@ -1,0 +1,14 @@
+[package]
+name = "image_codec_native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

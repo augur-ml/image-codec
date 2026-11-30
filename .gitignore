@@ -1,0 +1,5 @@
+/.march/
+/march-phases/
+*.ll
+/native/image_codec/target/
+/.forge/

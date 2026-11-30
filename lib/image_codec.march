@@ -1,0 +1,63 @@
+mod ImageCodec do
+
+  needs IO.FileRead
+  needs IO.Foreign
+
+  type RgbImage = { width : Int, height : Int, pixels : NativeU8Arr }
+
+  ptype DecodedRgb = { width : Int, height : Int, pixels : String }
+
+  -- A String carries raw octets across the FFI in both March backends.
+  extern "image_codec_native" : Cap(IO.Foreign) do
+    fn decode_file_native(path : String) : Result(DecodedRgb, String) = "image_codec_decode_file"
+    fn decode_bytes_native(data : String) : Result(DecodedRgb, String) = "image_codec_decode_bytes"
+    fn decode_resized_file_native(path : String, width : Int, height : Int) : Result(DecodedRgb, String) = "image_codec_decode_resized_file"
+    fn resize_bilinear_native(pixels : String, source_width : Int, source_height : Int, width : Int, height : Int) : Result(String, String) = "image_codec_resize_bilinear"
+  end
+
+  pfn to_image(decoded : DecodedRgb) : RgbImage do
+    { width: decoded.width, height: decoded.height, pixels: Bytes.to_u8_arr(Bytes.from_string(decoded.pixels)) }
+  end
+
+  doc """
+  Decode a local JPEG, PNG, WebP, GIF, TIFF, BMP, or HEIC into packed row-major RGB888.
+  The codec detects the format from its bytes. It returns the first GIF or
+  WebP frame and the first TIFF page. On macOS, transparent HEIC is composited
+  against black. Other decodes discard alpha. Errors include the path.
+  """
+  fn decode(path : String) : Result(RgbImage, String) needs IO.FileRead, IO.Foreign do
+    let? _ = Result.map_err(Authority.check("IO.FileRead", path), Authority.describe)
+    let? decoded = Result.map_err(decode_file_native(path), fn message -> path ++ ": " ++ message)
+    Ok(to_image(decoded))
+  end
+
+  doc """Decode image bytes with the same format and RGB888 rules as decode."""
+  fn decode_bytes(data : Bytes) : Result(RgbImage, String) needs IO.Foreign do
+    let? decoded = decode_bytes_native(Bytes.to_string(data))
+    Ok(to_image(decoded))
+  end
+
+  doc """
+  Decode a local image into packed RGB888 at the requested width and height.
+  JPEG and HEIC allow larger source photos on this path.
+  """
+  fn decode_resized(path : String, width : Int, height : Int) : Result(RgbImage, String) needs IO.FileRead, IO.Foreign do
+    let? _ = Result.map_err(Authority.check("IO.FileRead", path), Authority.describe)
+    let? decoded = Result.map_err(decode_resized_file_native(path, width, height), fn message -> path ++ ": " ++ message)
+    Ok(to_image(decoded))
+  end
+
+  doc """Resize packed RGB to the exact requested dimensions using the Triangle filter."""
+  fn resize_bilinear(image : RgbImage, width : Int, height : Int) : Result(RgbImage, String) needs IO.Foreign do
+    -- Bound the copy into the FFI buffer even for caller-created images.
+    let max_rgb_bytes = 16 * 1024 * 1024 * 3
+    if NativeArray.length_u8(image.pixels) > max_rgb_bytes do
+      Err("packed RGB exceeds 16,777,216 pixels")
+    else
+      let pixels = Bytes.to_string(Bytes.from_u8_arr(image.pixels))
+      let? resized = resize_bilinear_native(pixels, image.width, image.height, width, height)
+      Ok({ width: width, height: height, pixels: Bytes.to_u8_arr(Bytes.from_string(resized)) })
+    end
+  end
+
+end

@@ -1,0 +1,17 @@
+[package]
+name = "image_codec"
+version = "0.1.0"
+type = "lib"
+entrypoint = "lib/image_codec.march"
+description = "Image decoding and size-aware RGB resizing"
+license = "MIT"
+
+[deps]
+
+[[ffi]]
+os = "macos"
+link = ["-framework ImageIO", "-framework CoreGraphics", "-framework CoreFoundation"]
+
+[[ffi.rust]]
+crate = "native/image_codec"
+lib = "image_codec_native"

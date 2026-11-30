@@ -1,0 +1,142 @@
+mod ImageCodecTest do
+
+  needs IO.FileRead
+  needs IO.Foreign
+
+  use ImageCodec
+
+  pfn require_ok(result : Result(a, String)) : a do
+    match result do
+    Ok(value) -> value
+    Err(message) -> panic(message)
+    end
+  end
+
+  pfn has_fixture_colors(image : ImageCodec.RgbImage) : Bool do
+    image.width == 2 && image.height == 2 &&
+      NativeArray.to_list_u8(image.pixels) == [255, 0, 0, 0, 0, 255, 0, 255, 0, 255, 255, 0]
+  end
+
+  test "decodes RGBA PNG as packed RGB in row order" do
+    let image = require_ok(ImageCodec.decode("test/fixtures/colors.png"))
+    assert image.width == 2
+    assert image.height == 1
+    assert NativeArray.to_list_u8(image.pixels) == [255, 0, 0, 0, 0, 255]
+  end
+
+  test "decodes JPEG into packed RGB" do
+    let image = require_ok(ImageCodec.decode("test/fixtures/colors.jpg"))
+    assert image.width == 2
+    assert image.height == 1
+    assert NativeArray.to_list_u8(image.pixels) == [12, 38, 89, 90, 39, 12]
+  end
+
+  test "decodes lossless WebP from bytes" do
+    match File.read("test/fixtures/colors.webp") do
+    Ok(Ok(encoded)) ->
+      assert has_fixture_colors(require_ok(ImageCodec.decode_bytes(Bytes.from_string(encoded))))
+    _ -> panic("could not read the WebP fixture")
+    end
+  end
+
+  test "decodes the first frame of animated WebP" do
+    assert has_fixture_colors(require_ok(ImageCodec.decode("test/fixtures/animated.webp")))
+  end
+
+  test "decodes the first frame of animated GIF" do
+    assert has_fixture_colors(require_ok(ImageCodec.decode("test/fixtures/animated.gif")))
+  end
+
+  test "decodes the first page of an LZW-compressed TIFF" do
+    assert has_fixture_colors(require_ok(ImageCodec.decode("test/fixtures/pages.tiff")))
+  end
+
+  test "decodes BMP into packed RGB in row order" do
+    assert has_fixture_colors(require_ok(ImageCodec.decode("test/fixtures/colors.bmp")))
+  end
+
+  test "resizes RGB with the Triangle filter into exact dimensions" do
+    let image : ImageCodec.RgbImage = {
+      width: 2, height: 1, pixels: NativeArray.from_list_u8([255, 0, 0, 0, 0, 255])
+    }
+    let enlarged = require_ok(ImageCodec.resize_bilinear(image, 3, 1))
+    assert enlarged.width == 3
+    assert enlarged.height == 1
+    assert NativeArray.to_list_u8(enlarged.pixels) == [255, 0, 0, 128, 0, 128, 0, 0, 255]
+  end
+
+  test "decodes and resizes straight to the requested RGB dimensions" do
+    let image = require_ok(ImageCodec.decode_resized("test/fixtures/colors.png", 3, 1))
+    assert image.width == 3
+    assert image.height == 1
+    assert NativeArray.to_list_u8(image.pixels) == [255, 0, 0, 128, 0, 128, 0, 0, 255]
+  end
+
+  test "rejects invalid target dimensions and oversized source dimensions" do
+    assert Result.is_err(ImageCodec.decode_resized("test/fixtures/colors.png", 0, 1))
+    assert Result.is_err(ImageCodec.decode_resized("test/fixtures/colors.png", 8192, 8192))
+    assert Result.is_err(ImageCodec.decode_resized("test/fixtures/oversized.png", 3, 1))
+  end
+
+  test "resizes the primary HEIC in its display orientation" do
+    match ImageCodec.decode_resized("test/fixtures/rotated.heic", 6, 4) do
+    Ok(image) ->
+      assert image.width == 6
+      assert image.height == 4
+      assert NativeArray.length_u8(image.pixels) == 72
+      -- The displayed corners are blue, red, yellow, and green.
+      assert NativeArray.get_u8(image.pixels, 2) > 160
+      assert NativeArray.get_u8(image.pixels, 15) > 160
+      assert NativeArray.get_u8(image.pixels, 54) > 160
+      assert NativeArray.get_u8(image.pixels, 55) > 160
+      assert NativeArray.get_u8(image.pixels, 70) > 160
+      assert NativeArray.get_u8(image.pixels, 69) < 100
+    Err(message) ->
+      assert String.contains(message, "requires libheif.so.1") ||
+        String.contains(message, "Install a libheif HEVC decoder") ||
+        String.contains(message, "HEIC decoding is available on macOS and Linux")
+    end
+  end
+
+  test "rejects unsupported bytes, malformed JPEG, and missing files" do
+    assert Result.is_err(ImageCodec.decode_bytes(Bytes.from_string("not an image")))
+    assert Result.is_err(ImageCodec.decode_bytes(Bytes.from_list([255, 216, 255])))
+    assert Result.is_err(ImageCodec.decode("test/fixtures/does-not-exist.png"))
+    assert Result.is_err(ImageCodec.decode("test/fixtures"))
+  end
+
+  test "returns image dimensions above the decode limit as an error" do
+    match ImageCodec.decode("test/fixtures/oversized.png") do
+    Err(message) -> assert String.contains(message, "dimension")
+    Ok(_) -> panic("expected oversized PNG dimensions to be rejected")
+    end
+  end
+
+  test "rejects mismatched packed RGB lengths and invalid resize dimensions" do
+    let invalid : ImageCodec.RgbImage = {
+      width: 2, height: 1, pixels: NativeArray.from_list_u8([255, 0, 0])
+    }
+    let image : ImageCodec.RgbImage = {
+      width: 1, height: 1, pixels: NativeArray.from_list_u8([255, 0, 0])
+    }
+    match ImageCodec.resize_bilinear(invalid, 1, 1) do
+    Err(message) -> assert String.contains(message, "packed RGB length")
+    Ok(_) -> panic("expected the packed RGB length to be checked")
+    end
+    assert Result.is_err(ImageCodec.resize_bilinear(image, 0, 1))
+    assert Result.is_err(ImageCodec.resize_bilinear(image, -1, 1))
+    assert Result.is_err(ImageCodec.resize_bilinear(image, 1, 4294967297))
+    assert Result.is_err(ImageCodec.resize_bilinear(image, 8192, 8192))
+  end
+
+  test "bounds the resize intermediate for very different aspect ratios" do
+    let strip : ImageCodec.RgbImage = {
+      width: 16384, height: 1, pixels: NativeArray.make_u8(49152, 0)
+    }
+    match ImageCodec.resize_bilinear(strip, 1, 16384) do
+    Err(message) -> assert String.contains(message, "intermediate dimensions")
+    Ok(_) -> panic("expected the intermediate resize size to be checked")
+    end
+  end
+
+end
